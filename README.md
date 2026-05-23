@@ -1,7 +1,8 @@
-# hackathon26 — Nimbleway Search Proxy
+# hackathon26 — Icon SVG Endpoint
 
-Small Node.js backend that proxies a search query to the Nimbleway Search API
-and returns normalized web results.
+Node.js backend that returns raw SVG markup for an icon matching a query.
+Primary discovery via Nimbleway (search + extract). Falls back to Iconify
+when Nimbleway can't surface a usable SVG.
 
 ## Setup
 
@@ -24,24 +25,26 @@ The server listens on `http://localhost:3000` by default (override with `PORT`).
 ```sh
 curl -X POST http://localhost:3000/search \
   -H 'Content-Type: application/json' \
-  -d '{"query":"datadog logo","max_results":5}'
+  -d '{"query":"datadog"}'
 ```
 
 Response shape:
 
 ```json
 {
-  "answer": null,
-  "total_results": 5,
-  "request_id": "...",
-  "results": [
-    { "title": "...", "url": "...", "snippet": "..." }
-  ]
+  "query": "datadog",
+  "source": "nimbleway",
+  "source_url": "https://www.svgrepo.com/svg/448219/datadog",
+  "iconify_name": null,
+  "svg": "<svg ...>...</svg>"
 }
 ```
 
+When the icon is served via the Iconify fallback, `source` is `"iconify"`,
+`iconify_name` is e.g. `"logos:datadog"`, and `source_url` points at the
+Iconify SVG endpoint.
+
 ## Notes
 
-- Image search is not supported — Nimbleway's search returns web pages, not
-  images. An "icon" / "logo" query returns pages *about* the icon.
 - No authentication on the proxy. Intended for localhost only.
+- One SVG per request. Format conversion (PNG, JSX) is out of scope.
