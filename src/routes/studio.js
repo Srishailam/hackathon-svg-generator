@@ -452,8 +452,10 @@ router.get('/generateDebugFullCode', async (req, res) => {
 });
 
 // ---------- /mainPrompts/inject ----------
-// Manually inject a row into mainPrompts (used when a user clicks a Web Search
-// result tile — we log it as if they had submitted a prompt and gotten the SVG back).
+// Manually inject a Web Search click as if it were a successful Main Prompt:
+//   - mainPrompts gets a row (prompt -> api_response)
+//   - containers gets a module row so /debugPrompt's full-context query sees it
+//   - debugContainers gets the same row so /generateDebugFullCode can rebuild it
 router.post('/mainPrompts/inject', async (req, res) => {
   const { session_id, user_name, query, svg } = req.body;
   if (!query || !svg) {
@@ -461,11 +463,32 @@ router.post('/mainPrompts/inject', async (req, res) => {
   }
   try {
     const db = await getDb();
-    const result = await db.run(
+    const time = getTime();
+    const frontend_id = uuidv7();
+    const moduleName = `Web Search: ${query}`;
+    const requirements = JSON.stringify([`Display the ${query} icon`]);
+    // Store SVG markup wrapped with the module markers so debugParseModules
+    // can later round-trip it through the same regex format the AI uses.
+    const wrappedCode = `// Code for Module 1\n${svg}\n// End of Code for Module 1`;
+
+    const promptInsert = await db.run(
       `INSERT INTO mainPrompts (mainPrompt, api_response, time, user_name, session_id) VALUES (?, ?, ?, ?, ?)`,
-      [query, svg, getTime(), user_name || null, session_id || null],
+      [query, svg, time, user_name || null, session_id || null],
     );
-    res.json({ prompt_id: result.lastID, status: 'ok' });
+
+    await db.run(
+      `INSERT INTO containers (frontend_id, name, requirements, code, time, last_updated, user_name, session_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [frontend_id, moduleName, requirements, wrappedCode, time, time, user_name || null, session_id || null],
+    );
+
+    await db.run(
+      `INSERT INTO debugContainers (frontend_id, name, requirements, code, time, last_updated, user_name, debug_session_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [frontend_id, moduleName, requirements, wrappedCode, time, time, user_name || null, session_id || null],
+    );
+
+    res.json({ prompt_id: promptInsert.lastID, frontend_id, status: 'ok' });
   } catch (err) {
     console.error('Insert mainPrompts (inject) error:', err);
     res.status(500).json({ error: err.message });
