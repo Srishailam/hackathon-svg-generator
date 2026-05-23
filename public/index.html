@@ -396,6 +396,21 @@
   </div>
 </div>
 
+<!-- ── WEB SEARCH MODAL ── -->
+<div class="modal-overlay hidden" id="webSearchModal">
+  <div class="modal-box" style="width: 680px">
+    <div class="modal-logo"><div class="modal-logo-dot"></div>Web Search · SVG</div>
+    <div class="modal-label">Query</div>
+    <div style="display:flex; gap:8px">
+      <input class="modal-input" id="webSearchInput" placeholder="e.g. datadog, github, react" autocomplete="off" spellcheck="false" />
+      <button class="modal-submit" id="webSearchBtn" style="width:auto; padding:10px 20px">Search</button>
+    </div>
+    <div id="webSearchStatus" style="font-size:11px; color:var(--muted); min-height:14px"></div>
+    <div id="webSearchGrid" style="display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; min-height:120px"></div>
+    <button class="snippet-btn" id="webSearchClose" style="align-self:flex-end">Close</button>
+  </div>
+</div>
+
 <!-- ── TOAST ── -->
 <div class="toast" id="toast"></div>
 
@@ -414,6 +429,7 @@
   </div>
   <div class="header-actions">
     <button class="btn" id="btn-debug-toggle" title="Toggle debug panel">⚙ Debug</button>
+    <button class="btn" id="btn-web-search" title="Find an SVG icon from the web">🔎 Web Search</button>
     <button class="btn" id="btn-copy">Copy SVG</button>
     <button class="btn" id="btn-download">Download</button>
     <button class="btn primary" id="btn-run-header">▶ Run</button>
@@ -1252,6 +1268,135 @@ document.addEventListener('mouseup', () => {
 editor.value = DEFAULT_CODE;
 updateLineNumbers();
 compileAndRender();
+
+// ── WEB SEARCH ───────────────────────────────────────────────────────────────
+const webSearchModal  = document.getElementById('webSearchModal');
+const webSearchInput  = document.getElementById('webSearchInput');
+const webSearchBtn    = document.getElementById('webSearchBtn');
+const webSearchStatus = document.getElementById('webSearchStatus');
+const webSearchGrid   = document.getElementById('webSearchGrid');
+const webSearchClose  = document.getElementById('webSearchClose');
+
+function openWebSearch() {
+  webSearchModal.classList.remove('hidden');
+  webSearchStatus.textContent = '';
+  webSearchGrid.innerHTML = '';
+  setTimeout(() => webSearchInput.focus(), 30);
+}
+function closeWebSearch() {
+  webSearchModal.classList.add('hidden');
+}
+
+document.getElementById('btn-web-search').addEventListener('click', openWebSearch);
+webSearchClose.addEventListener('click', closeWebSearch);
+webSearchModal.addEventListener('click', (e) => {
+  if (e.target === webSearchModal) closeWebSearch();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !webSearchModal.classList.contains('hidden')) closeWebSearch();
+});
+
+function renderWebSearchTile(item) {
+  const tile = document.createElement('div');
+  tile.style.cssText =
+    'border:1px solid var(--border); border-radius:8px; background:#fff; ' +
+    'padding:8px; cursor:pointer; display:flex; flex-direction:column; gap:6px; ' +
+    'align-items:center; transition:border-color .15s;';
+  tile.addEventListener('mouseenter', () => { tile.style.borderColor = 'var(--accent)'; });
+  tile.addEventListener('mouseleave', () => { tile.style.borderColor = 'var(--border)'; });
+
+  const box = document.createElement('div');
+  box.style.cssText = 'width:90px; height:90px; display:flex; align-items:center; justify-content:center; overflow:hidden;';
+  box.innerHTML = item.svg;
+  const innerSvg = box.querySelector('svg');
+  if (innerSvg) {
+    innerSvg.setAttribute('width', '90');
+    innerSvg.setAttribute('height', '90');
+    innerSvg.style.maxWidth = '100%';
+    innerSvg.style.maxHeight = '100%';
+  }
+
+  const label = document.createElement('small');
+  label.style.cssText = 'font-size:9px; color:var(--muted); text-align:center; line-height:1.2; word-break:break-all;';
+  label.textContent = item.iconify_name ? `${item.source} · ${item.iconify_name}` : item.source;
+
+  tile.appendChild(box);
+  tile.appendChild(label);
+
+  tile.addEventListener('click', () => {
+    editor.value = item.svg;
+    updateLineNumbers();
+    compileAndRender();
+    closeWebSearch();
+    showToast(`✓ Loaded ${item.iconify_name || item.source} SVG`);
+  });
+
+  return tile;
+}
+
+function makeSearchId() {
+  return 'search_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+}
+
+async function logWebSearch(searchId, query, results) {
+  try {
+    await fetch('/webSVGs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionID || null,
+        search_id: searchId,
+        query,
+        timestamp: new Date().toISOString(),
+        svgs: results.map((r) => r.svg),
+      }),
+    });
+  } catch (e) {
+    // Non-fatal; user already has the results.
+    console.warn('[webSearch] logging failed:', e.message);
+  }
+}
+
+async function runWebSearch() {
+  const q = webSearchInput.value.trim();
+  if (!q) { webSearchInput.focus(); return; }
+  webSearchBtn.disabled = true;
+  webSearchBtn.textContent = 'Searching…';
+  webSearchStatus.textContent = `Searching for "${q}"…`;
+  webSearchGrid.innerHTML = '';
+
+  try {
+    const res = await fetch('/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: q }),
+    });
+    if (res.status === 404) {
+      webSearchStatus.textContent = 'No icon found';
+      return;
+    }
+    if (!res.ok) {
+      const body = await res.text();
+      webSearchStatus.textContent = `Error ${res.status}: ${body.slice(0, 120)}`;
+      return;
+    }
+    const data = await res.json();
+    webSearchStatus.textContent = `Found ${data.count} result${data.count === 1 ? '' : 's'}`;
+    for (const item of (data.results || [])) {
+      webSearchGrid.appendChild(renderWebSearchTile(item));
+    }
+    // Persist this search's results (non-blocking).
+    logWebSearch(makeSearchId(), q, data.results || []);
+  } catch (err) {
+    webSearchStatus.textContent = `Request failed: ${err.message}`;
+  } finally {
+    webSearchBtn.disabled = false;
+    webSearchBtn.textContent = 'Search';
+  }
+}
+
+webSearchBtn.addEventListener('click', runWebSearch);
+webSearchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runWebSearch(); });
 </script>
 </body>
 </html>
