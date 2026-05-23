@@ -2,6 +2,7 @@ import express from 'express';
 import { uuidv7 } from 'uuidv7';
 import { getDb, getTime } from '../db.js';
 import { getOpenAi, OpenAiUnavailableError } from '../openaiClient.js';
+import { getGemini, GeminiUnavailableError } from '../geminiClient.js';
 import { cleanSVGResponse, extractSVG, buildFinalSVG } from '../studio/svgHelpers.js';
 import { parseModules, debugParseModules } from '../studio/moduleParsers.js';
 import { generateFullContext } from '../studio/context.js';
@@ -93,12 +94,60 @@ IMPORTANT:
 - The working code should be in between "// Code for Module N" and "// End of code for Module N".
 `;
 
-function handleOpenAiError(res, err) {
+function handleProviderError(res, err, provider) {
   if (err instanceof OpenAiUnavailableError) {
     return res.status(503).json({ reply: 'OpenAI is not configured' });
   }
+  if (err instanceof GeminiUnavailableError) {
+    return res.status(503).json({ reply: 'Gemini is not configured' });
+  }
   console.error(err);
-  return res.status(500).json({ reply: 'Error from OpenAI API: ' + err.message });
+  const label = provider === 'gemini' ? 'Gemini' : 'OpenAI';
+  return res.status(500).json({ reply: `Error from ${label} API: ` + err.message });
+}
+
+async function callMainPromptModel({ provider, promptText }) {
+  if (provider === 'gemini') {
+    const ai = getGemini();
+    const r = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: promptText,
+      config: { systemInstruction: MAIN_PROMPT_SYSTEM, temperature: 0 },
+    });
+    return r.text;
+  }
+  const openai = getOpenAi();
+  const r = await openai.chat.completions.create({
+    model: 'gpt-4.1-mini',
+    messages: [
+      { role: 'system', content: MAIN_PROMPT_SYSTEM },
+      { role: 'user', content: promptText },
+    ],
+    temperature: 0,
+  });
+  return r.choices[0].message.content;
+}
+
+async function callDebugPromptModel({ provider, debugPromptText }) {
+  if (provider === 'gemini') {
+    const ai = getGemini();
+    const r = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: debugPromptText,
+      config: { systemInstruction: DEBUG_PROMPT_SYSTEM, temperature: 0 },
+    });
+    return r.text;
+  }
+  const openai = getOpenAi();
+  const r = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: DEBUG_PROMPT_SYSTEM },
+      { role: 'user', content: debugPromptText },
+    ],
+    temperature: 0,
+  });
+  return r.choices[0].message.content;
 }
 
 // ---------- /sessions ----------
@@ -134,11 +183,10 @@ router.post('/debugSessions', async (req, res) => {
 
 // ---------- /mainPrompt ----------
 router.post('/mainPrompt', async (req, res) => {
-  const { message, user_name, session_id } = req.body;
+  const { message, user_name, session_id, provider } = req.body;
   if (!message) return res.status(400).json({ reply: 'No prompt provided.' });
 
   try {
-    const openai = getOpenAi();
     const promptText = `
 You are a senior software engineer helping a beginner create SVG graphics.
 
@@ -162,16 +210,8 @@ Requirements:
 - SVG viewport is 600x400
 `;
 
-    const response = await openai.chat.completions.create({
-      model: 'gpt-4.1-mini',
-      messages: [
-        { role: 'system', content: MAIN_PROMPT_SYSTEM },
-        { role: 'user', content: promptText },
-      ],
-      temperature: 0,
-    });
-
-    const apiResponse = cleanSVGResponse(response.choices[0].message.content);
+    const rawResponse = await callMainPromptModel({ provider, promptText });
+    const apiResponse = cleanSVGResponse(rawResponse);
     const time = getTime();
     const last_updated = time;
 
@@ -215,17 +255,16 @@ Requirements:
 
     res.json({ reply: apiResponse });
   } catch (err) {
-    return handleOpenAiError(res, err);
+    return handleProviderError(res, err, provider);
   }
 });
 
 // ---------- /debugPrompt ----------
 router.post('/debugPrompt', async (req, res) => {
-  const { message, user_name, debug_session_id } = req.body;
+  const { message, user_name, debug_session_id, provider } = req.body;
   if (!message) return res.status(400).json({ reply: 'No prompt provided.' });
 
   try {
-    const openai = getOpenAi();
     const db = await getDb();
     const time = getTime();
 
@@ -244,16 +283,7 @@ Add only the modules that are necessary, or update the ones that need to be upda
 Keep the format of the modules the same, and keep frontend_ids the same, null if the module is new.
 `;
 
-    const response = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: DEBUG_PROMPT_SYSTEM },
-        { role: 'user', content: debugPromptText },
-      ],
-      temperature: 0,
-    });
-
-    const apiResponse = response.choices[0].message.content;
+    const apiResponse = await callDebugPromptModel({ provider, debugPromptText });
     const last_updated = time;
 
     await db.run(
@@ -285,7 +315,7 @@ Keep the format of the modules the same, and keep frontend_ids the same, null if
 
     res.json({ reply: apiResponse, modules });
   } catch (err) {
-    return handleOpenAiError(res, err);
+    return handleProviderError(res, err, provider);
   }
 });
 
