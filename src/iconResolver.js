@@ -9,6 +9,7 @@ const PRIORITY_HOSTS = [
   'brandfetch.com',
 ];
 const MAX_EXTRACT_ATTEMPTS = 3;
+const MAX_RESULTS = 5;
 
 function isPlausibleIconUrl(url, queryToken) {
   const lower = url.toLowerCase();
@@ -40,53 +41,66 @@ function pickCandidateUrls(results, queryToken) {
 }
 
 async function tryNimbleway({ query, apiKey }) {
-  const searchResp = await callSearch({ query: `${query} logo svg`, maxResults: 5, apiKey });
-  const queryToken = query.toLowerCase().split(/\s+/)[0];
-  const candidates = pickCandidateUrls(searchResp?.results, queryToken);
-  for (const url of candidates) {
-    try {
-      const extractResp = await callExtract({ url, apiKey });
-      const html = extractResp?.data?.html ?? '';
+  try {
+    const searchResp = await callSearch({ query: `${query} logo svg`, maxResults: 5, apiKey });
+    const queryToken = query.toLowerCase().split(/\s+/)[0];
+    const candidates = pickCandidateUrls(searchResp?.results, queryToken);
+    const settled = await Promise.allSettled(
+      candidates.map((url) => callExtract({ url, apiKey })),
+    );
+    const results = [];
+    for (let i = 0; i < settled.length; i++) {
+      const url = candidates[i];
+      const outcome = settled[i];
+      if (outcome.status !== 'fulfilled') {
+        const err = outcome.reason;
+        console.log(`[resolver] extract failed for ${url}: ${err?.name} ${String(err?.message).slice(0, 100)}`);
+        continue;
+      }
+      const html = outcome.value?.data?.html ?? '';
       const svg = extractSvg(html);
       if (svg) {
-        return { source: 'nimbleway', source_url: url, iconify_name: null, svg };
+        results.push({ source: 'nimbleway', source_url: url, iconify_name: null, svg });
       }
-    } catch (err) {
-      console.log(`[resolver] extract failed for ${url}: ${err.name} ${err.message.slice(0, 100)}`);
     }
+    return { results, error: null };
+  } catch (err) {
+    console.log(`[resolver] nimbleway search failed: ${err.name} ${err.message.slice(0, 100)}`);
+    return { results: [], error: err };
   }
-  return null;
 }
 
 async function tryIconify(query) {
   const icons = await searchIcons(query);
-  if (icons.length === 0) return null;
-  for (const name of icons) {
-    const result = await fetchSvg(name);
-    if (result) {
-      return {
-        source: 'iconify',
-        source_url: result.url,
-        iconify_name: name,
-        svg: result.svg,
-      };
-    }
-  }
-  return null;
+  if (icons.length === 0) return [];
+  const fetched = await Promise.all(
+    icons.slice(0, MAX_RESULTS).map((name) => fetchSvg(name).then((r) => ({ name, r }))),
+  );
+  return fetched
+    .filter(({ r }) => r !== null)
+    .map(({ name, r }) => ({
+      source: 'iconify',
+      source_url: r.url,
+      iconify_name: name,
+      svg: r.svg,
+    }));
 }
 
 export async function resolveIcon({ query, apiKey }) {
-  let nimblewayError = null;
-  try {
-    const fromNimbleway = await tryNimbleway({ query, apiKey });
-    if (fromNimbleway) return { result: fromNimbleway, nimblewayError: null };
-  } catch (err) {
-    nimblewayError = err;
-    console.log(`[resolver] nimbleway path failed: ${err.name} ${err.message.slice(0, 100)}`);
+  const [nimblewayOutcome, iconifyResults] = await Promise.all([
+    tryNimbleway({ query, apiKey }),
+    tryIconify(query),
+  ]);
+
+  const merged = [...nimblewayOutcome.results, ...iconifyResults];
+  const seen = new Set();
+  const deduped = [];
+  for (const item of merged) {
+    if (seen.has(item.svg)) continue;
+    seen.add(item.svg);
+    deduped.push(item);
+    if (deduped.length === MAX_RESULTS) break;
   }
 
-  const fromIconify = await tryIconify(query);
-  if (fromIconify) return { result: fromIconify, nimblewayError };
-
-  return { result: null, nimblewayError };
+  return { results: deduped, nimblewayError: nimblewayOutcome.error };
 }
