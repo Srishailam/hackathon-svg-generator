@@ -7,6 +7,7 @@ import {
   UpstreamServerError,
 } from '../nimbleway.js';
 import { resolveIcon } from '../iconResolver.js';
+import { svgQuotesToSingle } from '../svgExtractor.js';
 
 const router = express.Router();
 
@@ -33,10 +34,20 @@ router.post('/search', async (req, res) => {
     return res.status(500).json({ error: 'internal error', detail: err.message });
   }
 
-  const { result, nimblewayError } = resolution;
+  const { results, nimblewayError } = resolution;
 
-  if (result) {
-    return res.status(200).json({ query, ...result });
+  if (results.length > 0) {
+    const payload = {
+      query,
+      count: results.length,
+      results: results.map((r) => ({
+        source: r.source,
+        source_url: r.source_url,
+        iconify_name: r.iconify_name,
+        svg: svgQuotesToSingle(r.svg),
+      })),
+    };
+    return res.status(200).json(payload);
   }
 
   if (nimblewayError) {
