@@ -438,6 +438,14 @@
 
 <!-- ── AI BAR ── -->
 <div class="ai-bar">
+  <div style="display: flex; align-items: center; gap: 6px; padding-right: 6px; border-right: 1px solid var(--border);">
+    <span class="ai-label">Model</span>
+    <select id="providerSelect" class="ai-input" style="width: auto; padding: 4px 8px; cursor: pointer; color: var(--accent3);">
+      <option value="openai">OpenAI (GPT)</option>
+      <option value="gemini">Gemini AI</option>
+    </select>
+  </div>
+
   <div class="ai-section">
     <span class="ai-label">Main Prompt</span>
     <input class="ai-input" type="text" id="mainPromptInput" placeholder="Describe what you want to build…" />
@@ -938,7 +946,12 @@ async function sendMainPrompt() {
     const res = await fetch('/mainPrompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: prompt, user_name: currentUser, session_id: sessionID })
+      body: JSON.stringify({
+        message: prompt,
+        user_name: currentUser,
+        session_id: sessionID,
+        provider: document.getElementById('providerSelect')?.value || 'openai'
+      })
     });
     const data = await res.json();
     if (data.reply && !data.reply.startsWith('Error')) {
@@ -1032,7 +1045,8 @@ async function sendDebugPrompt() {
         message: prompt,
         user_name: currentUser,
         debug_session_id: debugSessionID,
-        session_id: sessionID
+        session_id: sessionID,
+        provider: document.getElementById('providerSelect')?.value || 'openai'
       })
     });
     const data = await res.json();
