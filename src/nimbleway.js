@@ -65,3 +65,47 @@ export async function callSearch({ query, maxResults, apiKey }) {
   }
   throw new UpstreamServerError(`status ${response.status}: ${detail}`);
 }
+
+const NIMBLEWAY_EXTRACT_URL = 'https://sdk.nimbleway.com/v1/extract';
+
+export async function callExtract({ url, apiKey }) {
+  let response;
+  try {
+    response = await fetch(NIMBLEWAY_EXTRACT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        url,
+        render: true,
+        formats: ['html'],
+      }),
+    });
+  } catch (err) {
+    throw new UpstreamServerError(`network failure: ${err.message}`);
+  }
+
+  const text = await response.text();
+
+  if (response.ok) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new UpstreamServerError('invalid JSON from upstream');
+    }
+  }
+
+  const detail = text.slice(0, 500);
+  if (response.status === 401 || response.status === 403) {
+    throw new UpstreamAuthError(detail);
+  }
+  if (response.status === 402) {
+    throw new UpstreamBillingError(detail);
+  }
+  if (response.status === 429) {
+    throw new UpstreamRateLimitError(detail);
+  }
+  throw new UpstreamServerError(`status ${response.status}: ${detail}`);
+}

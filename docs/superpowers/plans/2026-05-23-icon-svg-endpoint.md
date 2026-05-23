@@ -76,7 +76,7 @@ Run:
 node -e "
 import('./src/config.js').then(({ config }) =>
   import('./src/nimbleway.js').then(({ callExtract }) =>
-    callExtract({ url: 'https://www.svgrepo.com/svg/448219/datadog', apiKey: config.nimblewayApiKey })
+    callExtract({ url: 'https://cdn.simpleicons.org/datadog', apiKey: config.nimblewayApiKey })
       .then(r => {
         const html = r?.data?.html ?? '';
         const hasSvg = /<svg[\s\S]*?<\/svg>/i.test(html);
