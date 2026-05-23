@@ -1311,13 +1311,32 @@ document.addEventListener('keydown', (e) => {
 });
 
 async function injectMainPrompt(query, svg) {
-  if (!sessionID) return; // no session yet — skip silently
+  // Mint a fresh session for this click and update the global so subsequent
+  // /mainPrompt / /debugPrompt calls also use it.
+  const newSessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+  sessionID = newSessionId;
+
+  try {
+    await fetch('/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: newSessionId,
+        user_name: currentUser || null,
+        mainPrompt: query,
+        timestamp: new Date().toISOString(),
+      }),
+    });
+  } catch (e) {
+    console.warn('[webSearch] /sessions failed:', e.message);
+  }
+
   try {
     await fetch('/mainPrompts/inject', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        session_id: sessionID,
+        session_id: newSessionId,
         user_name: currentUser || null,
         query,
         svg,
