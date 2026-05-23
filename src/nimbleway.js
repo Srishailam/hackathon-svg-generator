@@ -68,8 +68,10 @@ export async function callSearch({ query, maxResults, apiKey }) {
 
 const NIMBLEWAY_EXTRACT_URL = 'https://sdk.nimbleway.com/v1/extract';
 
-export async function callExtract({ url, apiKey }) {
+export async function callExtract({ url, apiKey, timeoutMs = 4000 }) {
   let response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     response = await fetch(NIMBLEWAY_EXTRACT_URL, {
       method: 'POST',
@@ -82,9 +84,15 @@ export async function callExtract({ url, apiKey }) {
         render: true,
         formats: ['html'],
       }),
+      signal: controller.signal,
     });
   } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new UpstreamServerError(`timed out after ${timeoutMs}ms`);
+    }
     throw new UpstreamServerError(`network failure: ${err.message}`);
+  } finally {
+    clearTimeout(timer);
   }
 
   const text = await response.text();
