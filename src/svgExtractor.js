@@ -20,3 +20,8 @@ export function extractSvg(html) {
   }
   return null;
 }
+
+export function svgQuotesToSingle(svg) {
+  if (typeof svg !== 'string') return svg;
+  return svg.replace(/(\s)([\w:-]+)\s*=\s*"([^"]*)"/g, "$1$2='$3'");
+}
