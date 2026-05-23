@@ -17,7 +17,27 @@ export function extractSVG(code) {
     .trim();
 }
 
+const MODULE_MARKER_RE = /\/\/ (?:Code for|End of Code for|end of Code for) Module \d+/gi;
+const COMPLETE_SVG_RE = /<svg\b[\s\S]*?<\/svg>/i;
+
+// If a module's code is just a single complete <svg>...</svg> (after stripping
+// the Module-N markers), return that block. Used to detect Web Search injections
+// and AI responses that already produced a self-contained SVG.
+function moduleAsCompleteSvg(code) {
+  if (!code) return null;
+  const stripped = code.replace(MODULE_MARKER_RE, '').trim();
+  const match = stripped.match(COMPLETE_SVG_RE);
+  if (!match) return null;
+  if (match[0].trim() !== stripped) return null;
+  return match[0];
+}
+
 export function buildFinalSVG(modules) {
+  if (modules.length === 1) {
+    const complete = moduleAsCompleteSvg(modules[0].code);
+    if (complete) return complete;
+  }
+
   const svgContent = modules.map((m) => extractSVG(m.code || '')).join('\n');
   return `
 <svg
