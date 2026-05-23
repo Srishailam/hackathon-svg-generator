@@ -33,16 +33,22 @@ Response shape:
 ```json
 {
   "query": "datadog",
-  "source": "nimbleway",
-  "source_url": "https://www.svgrepo.com/svg/448219/datadog",
-  "iconify_name": null,
-  "svg": "<svg ...>...</svg>"
+  "count": 3,
+  "results": [
+    {
+      "source": "iconify",
+      "source_url": "https://api.iconify.design/logos:datadog.svg",
+      "iconify_name": "logos:datadog",
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' ...>...</svg>"
+    }
+  ]
 }
 ```
 
-When the icon is served via the Iconify fallback, `source` is `"iconify"`,
-`iconify_name` is e.g. `"logos:datadog"`, and `source_url` points at the
-Iconify SVG endpoint.
+Up to 5 results are returned per query, combining Nimbleway extracts and
+Iconify matches (de-duped by SVG content). SVG attributes use single quotes
+so the JSON wire form has no `\"` escapes — paste the `svg` field directly
+into a viewer.
 
 ## Notes
 
