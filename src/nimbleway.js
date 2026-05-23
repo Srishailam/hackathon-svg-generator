@@ -68,7 +68,7 @@ export async function callSearch({ query, maxResults, apiKey }) {
 
 const NIMBLEWAY_EXTRACT_URL = 'https://sdk.nimbleway.com/v1/extract';
 
-export async function callExtract({ url, apiKey, timeoutMs = 8000 }) {
+export async function callExtract({ url, apiKey, timeoutMs = 4000 }) {
   let response;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

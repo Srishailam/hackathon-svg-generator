@@ -8,7 +8,7 @@ const PRIORITY_HOSTS = [
   'iconbuddy.com',
   'brandfetch.com',
 ];
-const MAX_EXTRACT_ATTEMPTS = 3;
+const MAX_EXTRACT_ATTEMPTS = 1;
 const MAX_RESULTS = 5;
 
 function isPlausibleIconUrl(url, queryToken) {
