@@ -451,6 +451,27 @@ router.get('/generateDebugFullCode', async (req, res) => {
   }
 });
 
+// ---------- /mainPrompts/inject ----------
+// Manually inject a row into mainPrompts (used when a user clicks a Web Search
+// result tile — we log it as if they had submitted a prompt and gotten the SVG back).
+router.post('/mainPrompts/inject', async (req, res) => {
+  const { session_id, user_name, query, svg } = req.body;
+  if (!query || !svg) {
+    return res.status(400).json({ error: 'query and svg required' });
+  }
+  try {
+    const db = await getDb();
+    const result = await db.run(
+      `INSERT INTO mainPrompts (mainPrompt, api_response, time, user_name, session_id) VALUES (?, ?, ?, ?, ?)`,
+      [query, svg, getTime(), user_name || null, session_id || null],
+    );
+    res.json({ prompt_id: result.lastID, status: 'ok' });
+  } catch (err) {
+    console.error('Insert mainPrompts (inject) error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ---------- /webSVGs ----------
 router.post('/webSVGs', async (req, res) => {
   const { session_id, search_id, query, timestamp, svgs } = req.body;

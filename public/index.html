@@ -1310,6 +1310,24 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !webSearchModal.classList.contains('hidden')) closeWebSearch();
 });
 
+async function injectMainPrompt(query, svg) {
+  if (!sessionID) return; // no session yet — skip silently
+  try {
+    await fetch('/mainPrompts/inject', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionID,
+        user_name: currentUser || null,
+        query,
+        svg,
+      }),
+    });
+  } catch (e) {
+    console.warn('[webSearch] inject failed:', e.message);
+  }
+}
+
 function renderWebSearchTile(item) {
   const tile = document.createElement('div');
   tile.style.cssText =
@@ -1343,6 +1361,7 @@ function renderWebSearchTile(item) {
     compileAndRender();
     closeWebSearch();
     showToast(`✓ Loaded ${item.iconify_name || item.source} SVG`);
+    injectMainPrompt(webSearchInput.value.trim(), item.svg);
   });
 
   return tile;
